@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <meta name="robots" content="noindex,nofollow">
 <base href="https://raw.githubusercontent.com/genizy/escape-road-3/main/">
-<link rel="stylesheet" href="game.css">
 <link rel="preconnect" href="https://raw.githubusercontent.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500&display=swap" rel="stylesheet">
 <title>Escape Road 3</title>
@@ -50,7 +49,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
 <script>
 (async () => {
   "use strict";
-  // All game files, including Unity JavaScript, are fetched from GitHub Raw.
+  // All game assets and Unity JavaScript are fetched from GitHub Raw.
   const RAW = "https://raw.githubusercontent.com/genizy/escape-road-3/main";
   const BUILD = "Build", VERSION = "26041006";
   const DATA = "escape-road-3-v" + VERSION + ".data";
@@ -68,6 +67,16 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
     $("load-error").style.display = "block";
     $("load-error").textContent = err && err.message ? err.message : String(err);
     $("loading-text").textContent = "GAME LOAD ERROR";
+  }
+
+  async function loadRawStylesheet() {
+    const url = RAW + "/game.css";
+    const response = await fetch(url, {cache:"no-store"});
+    if (!response.ok) throw new Error("HTTP " + response.status + " downloading game.css:\n" + url);
+    const cssText = await response.text();
+    const style = document.createElement("style");
+    style.textContent = cssText;
+    document.head.appendChild(style);
   }
 
   async function fetchPart(url, label, n, total) {
@@ -117,30 +126,39 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
     const u = URL.createObjectURL(blob); objectUrls.push(u); return u;
   }
 
-  async function loadRawScript(url) {
+  async function fetchScriptAsBlob(url, label) {
     const response = await fetch(url, {cache:"no-store"});
-    if (!response.ok) throw new Error("HTTP " + response.status + " loading Unity JavaScript:\n" + url);
+    if (!response.ok) throw new Error("HTTP " + response.status + " downloading " + label + ":\n" + url);
     const source = await response.text();
+    if (!source || source.trim().startsWith("<!DOCTYPE html") || source.trim().startsWith("<html")) {
+      throw new Error("GitHub Raw returned invalid JavaScript for " + label + ":\n" + url);
+    }
     const blobUrl = URL.createObjectURL(new Blob([source], {type:"text/javascript"}));
     objectUrls.push(blobUrl);
     return blobUrl;
   }
 
+  function loadScript(url) {
+    return new Promise((resolve,reject) => {
+      const s=document.createElement("script");
+      s.src=url;
+      s.onload=resolve;
+      s.onerror=()=>reject(new Error("Could not execute Unity JavaScript:\n"+url));
+      document.body.appendChild(s);
+    });
+  }
+
   try {
+    await loadRawStylesheet();
     $("progress_text").textContent = "Downloading game data...";
     const dataUrl = await joinParts(DATA,7,"game data");
     $("progress_text").textContent = "Downloading WebAssembly engine...";
     const wasmUrl = await joinParts(WASM,3,"WebAssembly engine");
 
     $("progress_text").textContent = "Loading Unity launcher...";
-    const loaderUrl = await loadRawScript(RAW+"/"+BUILD+"/"+LOADER);
-    await new Promise((resolve,reject) => {
-      const script=document.createElement("script");
-      script.src=loaderUrl; script.onload=resolve;
-      script.onerror=()=>reject(new Error("Could not execute Unity loader from GitHub Raw."));
-      document.body.appendChild(script);
-    });
-    const frameworkUrl = await loadRawScript(RAW+"/"+BUILD+"/"+FRAMEWORK);
+    const loaderUrl = await fetchScriptAsBlob(RAW+"/"+BUILD+"/"+LOADER,"Unity loader");
+    const frameworkUrl = await fetchScriptAsBlob(RAW+"/"+BUILD+"/"+FRAMEWORK,"Unity framework");
+    await loadScript(loaderUrl);
 
     const config = {
       dataUrl,
@@ -151,8 +169,11 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
       productName: "Escape Road 3",
       productVersion: VERSION,
       gameId: "escape-road-3",
-      eventLog: false
+      eventLog: false,
+      autoSyncPersistentDataPath: true
     };
+    // Some game SDK code expects a globally accessible variable named config.
+    window.config = config;
     if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) config.devicePixelRatio=1;
 
     $("progress_text").textContent = "Initializing Escape Road 3...";
