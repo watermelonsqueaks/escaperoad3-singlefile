@@ -160,6 +160,12 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
     const frameworkUrl = await fetchScriptAsBlob(RAW+"/"+BUILD+"/"+FRAMEWORK,"Unity framework");
     await loadScript(loaderUrl);
 
+    // Restore the original OzGames / GMSDK initialization expected by this build.
+    window["GMSOFT_SDKTYPE"] = "gm";
+    try {
+      localStorage.setItem("gmsdksigndomain", "ewogICJzaWduZWQiOiAibStVenRwc20xL1dkU05STEFGS0x3YVl0dzg4b296QlA0QktaeHY5cnNadUluNWlMUWZxMUk3ZEcwbnlIN3hKamRBVTEvQUQ5dlFNUW1EeWNZUzRtb3F0VGlFd0N4WHoyTytzbllWMXhyTjBMM3Z4cnVKblJIM2dpMFJpQUVIaW8rU2pDNkEwSFBsN3lTT0V2TCsyY2g5OEdrN2NDRWV6eTEwcEtCTll2akRZNldVRHRZN3ZSdW43dnAvb2VKSXJjeEJNZjl4UWxONURVTkJEN0JvNzRTYlNmWEdYY3dWUi81TkJQQ2hzRnh0cFhOaHpIWURhUVRkYWtrQjdjVENSYVBGQ2VxREN3N1FDQkhoK0ZOZFNXdVEwbm5RMm1QRTJ4alVqOXV1Y0kxWGdQNGZpNmJMVTRRMFhiRkh1SzRsRENLVWF4ZlBmbmxFemZ0UXdOR0MrY09BPT0iLAogICJhcCI6ICJ5ZXMiLAogICJobiI6ICJvZnJlZS5pbyIsCiAgImRvbWFpbiI6ICJvZnJlZS5pbyIsCiAgInMiOiAieWVzIiwKICAic3R5cGUiOiAyCn0=");
+    } catch (e) { console.warn("GMSDK local storage setup unavailable:", e); }
+
     const config = {
       dataUrl,
       frameworkUrl,
@@ -172,7 +178,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
       eventLog: false,
       autoSyncPersistentDataPath: true
     };
-    // Some game SDK code expects a globally accessible variable named config.
+    // The original game page exposes this object globally for SDK callbacks.
     window.config = config;
     if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) config.devicePixelRatio=1;
 
@@ -188,6 +194,13 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
     objectUrls.length=0;
   } catch (err) { fail(err); }
 })();
+</script>
+<script>
+// The original page defines these analytics callbacks globally. Keep them present
+// even when analytics is disabled, so Unity's SDK callbacks cannot throw ReferenceError.
+window.firebaseSetUserProperties = window.firebaseSetUserProperties || function () {};
+window.firebaseLogEvent = window.firebaseLogEvent || function () {};
+window.firebaseLogEventParameter = window.firebaseLogEventParameter || function () {};
 </script>
 </body>
 </html>
