@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en-us">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<base href="https://raw.githubusercontent.com/genizy/escape-road-3/main/">
+<link rel="stylesheet" href="game.css">
+<link rel="preconnect" href="https://raw.githubusercontent.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500&display=swap" rel="stylesheet">
+<title>Escape Road 3</title>
+<style>
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
+#unity-container{position:absolute;inset:0;width:100%;height:100%}
+#unity-canvas{display:block;width:100%;height:100%;background:#000;outline:none}
+#loadingBlock{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;background:#111;color:#fff;font-family:Arial,sans-serif}
+#loadingBlock:before{content:"";position:absolute;inset:-20px;background:url("loading.png") center/cover no-repeat;filter:blur(16px);opacity:.5}
+#loadingBlock>*{position:relative;z-index:1}
+#loading-text{font:clamp(22px,5vw,42px) cursive;text-align:center;margin:20px 12px}
+.loader-card{width:min(440px,88vw);display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px;box-sizing:border-box;text-align:center}
+.loader-card img{max-width:100%;max-height:130px;object-fit:contain}
+#game-logo{max-width:100%;max-height:160px;object-fit:contain}
+.spinner{width:36px;height:36px;border:4px solid #ffffff40;border-top-color:white;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.gameloader-game-name{font-size:25px;font-weight:bold}
+.gameloader-progressbar{width:min(340px,76vw);height:10px;overflow:hidden;background:#ffffff45;border-radius:20px}
+.gameloader-progressbar-progress{height:100%;width:0;background:#fff;transition:width .12s linear}
+.gameloader-progress-info{margin-top:10px;font-size:14px}
+#version-label{position:absolute;right:12px;bottom:10px;font-size:14px;opacity:.5}
+#load-error{display:none;width:min(650px,86vw);max-height:40vh;overflow:auto;padding:14px;box-sizing:border-box;color:#ffdada;background:#321515;border:1px solid #a44;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 monospace}
+</style>
+</head>
+<body>
+<div id="unity-container" style="display:none"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+<div id="loadingBlock">
+  <div id="loading-text">LOADING...</div>
+  <div class="loader-card">
+    <div class="spinner" id="spinner"></div>
+    <img src="logo.png" alt="Escape Road 3">
+    <div class="gameloader-game-name">Escape Road 3</div>
+    <img id="game-logo" src="loading.png" alt="">
+    <div>
+      <div class="gameloader-progressbar"><div class="gameloader-progressbar-progress" id="progress_fill"></div></div>
+      <div class="gameloader-progress-info" id="progress_text">Preparing game files...</div>
+    </div>
+    <div id="load-error"></div>
+  </div>
+  <div id="version-label">26041006</div>
+</div>
+<script>
+(async () => {
+  "use strict";
+  // All game files, including Unity JavaScript, are fetched from GitHub Raw.
+  const RAW = "https://raw.githubusercontent.com/genizy/escape-road-3/main";
+  const BUILD = "Build", VERSION = "26041006";
+  const DATA = "escape-road-3-v" + VERSION + ".data";
+  const WASM = "escape-road-3-v" + VERSION + ".wasm";
+  const LOADER = "escape-road-3-v" + VERSION + ".loader.js";
+  const FRAMEWORK = "escape-road-3-v" + VERSION + ".framework.js";
+  const $ = id => document.getElementById(id);
+  let loadedBytes = 0;
+  const objectUrls = [];
+
+  function fail(err) {
+    console.error(err);
+    $("spinner").style.display = "none";
+    $("progress_text").textContent = "Unable to start the game.";
+    $("load-error").style.display = "block";
+    $("load-error").textContent = err && err.message ? err.message : String(err);
+    $("loading-text").textContent = "GAME LOAD ERROR";
+  }
+
+  async function fetchPart(url, label, n, total) {
+    const response = await fetch(url, {cache:"no-store"});
+    if (!response.ok) throw new Error("HTTP " + response.status + " downloading " + label + ":\n" + url);
+    if (!response.body) {
+      const b = await response.arrayBuffer();
+      loadedBytes += b.byteLength;
+      $("loading-text").textContent = "LOADING... " + (loadedBytes/1048576).toFixed(1) + " MB";
+      return b;
+    }
+    const reader = response.body.getReader(), chunks = [];
+    let size = 0;
+    while (true) {
+      const r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value); size += r.value.byteLength; loadedBytes += r.value.byteLength;
+      $("loading-text").textContent = "LOADING... " + (loadedBytes/1048576).toFixed(1) + " MB downloaded";
+      $("progress_text").textContent = "Downloading " + label + " (" + n + "/" + total + ")...";
+    }
+    const out = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+    return out.buffer;
+  }
+
+  async function joinParts(name, count, label) {
+    const cacheKey = name + "-26041006";
+    let cache = null;
+    if ("caches" in window) {
+      try {
+        cache = await caches.open("escape-road-3-26041006");
+        const saved = await cache.match(cacheKey);
+        if (saved) {
+          $("progress_text").textContent = "Using cached " + label + "...";
+          const u = URL.createObjectURL(await saved.blob()); objectUrls.push(u); return u;
+        }
+      } catch (e) { console.warn("Cache unavailable:", e); }
+    }
+    const buffers = [];
+    for (let i=1; i<=count; i++) {
+      buffers.push(await fetchPart(RAW+"/"+BUILD+"/"+name+".part"+i,label,i,count));
+    }
+    $("progress_text").textContent = "Assembling " + label + "...";
+    const blob = new Blob(buffers,{type:label==="WebAssembly engine"?"application/wasm":"application/octet-stream"});
+    if (cache) { try { await cache.put(cacheKey,new Response(blob)); } catch(e) { console.warn("Cache write failed:",e); } }
+    const u = URL.createObjectURL(blob); objectUrls.push(u); return u;
+  }
+
+  async function loadRawScript(url) {
+    const response = await fetch(url, {cache:"no-store"});
+    if (!response.ok) throw new Error("HTTP " + response.status + " loading Unity JavaScript:\n" + url);
+    const source = await response.text();
+    const blobUrl = URL.createObjectURL(new Blob([source], {type:"text/javascript"}));
+    objectUrls.push(blobUrl);
+    return blobUrl;
+  }
+
+  try {
+    $("progress_text").textContent = "Downloading game data...";
+    const dataUrl = await joinParts(DATA,7,"game data");
+    $("progress_text").textContent = "Downloading WebAssembly engine...";
+    const wasmUrl = await joinParts(WASM,3,"WebAssembly engine");
+
+    $("progress_text").textContent = "Loading Unity launcher...";
+    const loaderUrl = await loadRawScript(RAW+"/"+BUILD+"/"+LOADER);
+    await new Promise((resolve,reject) => {
+      const script=document.createElement("script");
+      script.src=loaderUrl; script.onload=resolve;
+      script.onerror=()=>reject(new Error("Could not execute Unity loader from GitHub Raw."));
+      document.body.appendChild(script);
+    });
+    const frameworkUrl = await loadRawScript(RAW+"/"+BUILD+"/"+FRAMEWORK);
+
+    const config = {
+      dataUrl,
+      frameworkUrl,
+      codeUrl: wasmUrl,
+      streamingAssetsUrl: RAW+"/StreamingAssets",
+      companyName: "ozgames.io",
+      productName: "Escape Road 3",
+      productVersion: VERSION,
+      gameId: "escape-road-3",
+      eventLog: false
+    };
+    if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) config.devicePixelRatio=1;
+
+    $("progress_text").textContent = "Initializing Escape Road 3...";
+    const instance = await createUnityInstance($("unity-canvas"),config,p=>{
+      $("progress_fill").style.width=(p*100)+"%";
+      $("progress_text").textContent=p>=.99?"Starting game...":"Preparing game: "+Math.round(p*100)+"%";
+    });
+    window.unityInstance=instance;
+    $("unity-container").style.display="block";
+    setTimeout(()=>{$("loadingBlock").style.display="none";$("loading-text").remove();window.focus();},1200);
+    for (const u of objectUrls) URL.revokeObjectURL(u);
+    objectUrls.length=0;
+  } catch (err) { fail(err); }
+})();
+</script>
+</body>
+</html>
